@@ -289,7 +289,7 @@ class _PanelState extends State<Panel> {
                   ),
                   if (!companion)
                     TextButton(
-                      onPressed: busy ? null : downloadCompanion,
+                      onPressed: busy ? null : () => downloadCompanion(),
                       child: const Text('下载 Windows 兼容组件'),
                     ),
                   const SizedBox(height: 14),
