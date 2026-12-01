@@ -105,14 +105,30 @@ function uri(line,options={}) {
   if(n.network==='grpc')n['grpc-opts']={'grpc-service-name':q.get('serviceName')||''};
   return normalize(n,options);
 }
-export function parseNodes(input,options={}) {
+function sourceGroupNames(groups, final) {
+  if (!Array.isArray(groups)) return {};
+  const selectors = groups.filter(group => group?.type === 'select' || group?.type === 'selector');
+  const automatic = groups.filter(group => group?.type === 'url-test' || group?.type === 'urltest');
+  const name = group => group?.name ?? group?.tag;
+  const members = group => {
+    const list = group?.proxies ?? group?.outbounds;
+    return Array.isArray(list) ? list : [];
+  };
+  const linkedAuto = group => automatic.find(candidate => members(group).includes(name(candidate)));
+  const main = selectors.find(group => name(group) === final) ??
+    selectors.find(group => linkedAuto(group)) ?? selectors[0];
+  const auto = linkedAuto(main) ?? automatic[0];
+  return {main:name(main), auto:name(auto)};
+}
+
+export function parseSubscription(input,options={}) {
   requireSafe(typeof input==='string'&&input.length<=16*1024*1024,'BODY_TOO_LARGE');
   requireSafe((options.nestingDepth||0)<=3,'INVALID_SUBSCRIPTION');
-  let s=input.trim().replace(/^\[YAML\]\s*/i,'');if(!s)return [];
+  let s=input.trim().replace(/^\[YAML\]\s*/i,'');if(!s)return {nodes:[]};
   if(!s.includes('://')&&!/^(\{|\[|proxies\s*:|outbounds\s*:)/.test(s)&&/^[a-zA-Z0-9+/_=\s-]+$/.test(s))s=decode64(s.replace(/\s/g,''));
   if(/^[a-z0-9]+:\/\//i.test(s)){
     const lines=s.split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!line.startsWith('#'));
-    try{return lines.map(line=>uri(line,options));}catch(e){
+    try{return {nodes:lines.map(line=>uri(line,options))};}catch(e){
       if(e instanceof SafeError&&e.code==='UNSUPPORTED_URI_FIELD'){
         const fields=new Set();
         for(const line of lines){try{for(const k of new URL(line).searchParams.keys())if(!uriKeys.has(k))fields.add(diagnosticKeys.has(k)?k:'other');}catch{}}
@@ -122,12 +138,24 @@ export function parseNodes(input,options={}) {
     }
   }
   let d;try{d=parse(s,{maxAliasCount:50,uniqueKeys:true,merge:true});}catch{throw new SafeError('INVALID_SUBSCRIPTION');}
-  if(Array.isArray(d)&&d.every(n=>typeof n==='string'))return parseNodes(d.join('\n'),{...options,nestingDepth:(options.nestingDepth||0)+1});
-  if(Array.isArray(d))return d.map(n=>normalize(n,options));
-  if(Array.isArray(d?.proxies))return d.proxies.map(n=>normalize(n,options));
-  if(Array.isArray(d?.['proxies+']))return d['proxies+'].map(n=>normalize(n,options));
-  if(Array.isArray(d?.outbounds))return d.outbounds.filter(p=>!['selector','urltest','direct','block','dns'].includes(p.type)).map(n=>fromSing(n,options));
-  if(d?.data&&(typeof d.data==='string'||typeof d.data==='object'))return parseNodes(typeof d.data==='string'?d.data:JSON.stringify(d.data),{...options,nestingDepth:(options.nestingDepth||0)+1});
+  if(Array.isArray(d)&&d.every(n=>typeof n==='string'))return parseSubscription(d.join('\n'),{...options,nestingDepth:(options.nestingDepth||0)+1});
+  if(Array.isArray(d))return {nodes:d.map(n=>normalize(n,options))};
+  const proxies = Array.isArray(d?.proxies) ? d.proxies : d?.['proxies+'];
+  const nodeProviders = d?.['proxy-providers'];
+  const hasNodeProviders = nodeProviders && typeof nodeProviders === 'object' && Object.keys(nodeProviders).length > 0;
+  if(Array.isArray(proxies) || hasNodeProviders) {
+    const match = Array.isArray(d.rules) ? d.rules.findLast(rule => typeof rule === 'string' && /^MATCH\s*,/i.test(rule)) : undefined;
+    return {
+      nodes: Array.isArray(proxies) ? proxies.map(node => normalize(node, options)) : [],
+      names: sourceGroupNames(d['proxy-groups'], match?.split(',')[1]?.trim()),
+      hasNodeProviders,
+    };
+  }
+  if(Array.isArray(d?.outbounds)) return {
+    nodes: d.outbounds.filter(p=>!['selector','urltest','direct','block','dns'].includes(p.type)).map(n=>fromSing(n,options)),
+    names: sourceGroupNames(d.outbounds, d.route?.final),
+  };
+  if(d?.data&&(typeof d.data==='string'||typeof d.data==='object'))return parseSubscription(typeof d.data==='string'?d.data:JSON.stringify(d.data),{...options,nestingDepth:(options.nestingDepth||0)+1});
   throw new SafeError('NO_NODES');
 }
 export function singNode(n) {
