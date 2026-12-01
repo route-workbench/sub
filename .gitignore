@@ -3,6 +3,7 @@ app/build/
 app/.dart_tool/
 app/.flutter-plugins*
 app/web/converter-worker.js
+app/web/windows-compatibility.zip
 app/web/rule-sets/
 app/assets/FieldnoteSans.ttf
 rules/providers-*.txt

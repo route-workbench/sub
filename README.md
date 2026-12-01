@@ -5,6 +5,7 @@
 Flutter Web 在浏览器内生成并下载 `mihomo.yaml` 和 `sing-box.json`。网页跟随系统明暗主题，使用新闻简报同款青柠绿。无需登录或运行 Codespaces。
 
 - 支持粘贴 HTTPS 订阅链接、选择原订阅文件、粘贴订阅内容和补充手动节点。链接读取须经订阅商的跨站访问许可，失败时可以直接导入文件。
+- 部分订阅商向浏览器返回占位记录。Windows 用户可在面板下载兼容组件并解压，双击 `Start-Compatibility.cmd`，再从本机连接页点「打开订阅转换面板」。在打开的 GitHub 面板中粘贴原链接并生成。组件需要 Node.js 22 或以上版本，只监听本机，从订阅商读取原始响应。请保留本机连接页和组件窗口。
 - YAML、JSON、Base64 和常见节点链接使用同一个转换器。转换和下载均在本机浏览器处理，订阅内容不提交仓库或转换服务器。
 - 导入时会过滤已知指向本机的 Shadowsocks 订阅占位节点。只有占位节点，或配置仅引用节点提供器时，请导入本身包含节点的配置。
 - 默认沿用原订阅中主代理和测速组的名称。只含节点的订阅可使用「My Proxy」和「Auto Select」。多份订阅优先选用第一份包含可用节点和组名的订阅。
@@ -15,7 +16,7 @@ Flutter Web 在浏览器内生成并下载 `mihomo.yaml` 和 `sing-box.json`。�
 
 ## 构建
 
-需要 Node.js 22、pnpm、Flutter 3.50.1 和 sing-box 1.14.6。将 `sing-box` 放在 PATH 中，或用 `SING_BOX_BIN` 指定其路径。以下命令在 Bash 中执行。
+需要 Node.js 22、pnpm、Flutter 3.50.1 和 sing-box 1.14.6。将 `sing-box` 放在 PATH 中，或用 `SING_BOX_BIN` 指定其路径。打包 Windows 兼容组件时使用 Windows 的 `tar.exe` 或其他系统的 `zip`。以下命令在 Bash 中执行。
 
 ```sh
 pnpm install --frozen-lockfile
