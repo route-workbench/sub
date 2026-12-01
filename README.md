@@ -6,7 +6,7 @@ Flutter Web 在浏览器内生成并下载 `mihomo.yaml` 和 `sing-box.json`。�
 
 - 支持粘贴 HTTPS 订阅链接、选择原订阅文件、粘贴订阅内容和补充手动节点。链接读取须经订阅商的跨站访问许可，失败时可以直接导入文件。
 - YAML、JSON、Base64 和常见节点链接使用同一个转换器。转换和下载均在本机浏览器处理，订阅内容不提交仓库或转换服务器。
-- Trading212、Spotify、AI、Telegram 和 Financial 的手选组均可选择「喵喵 - Nachoneko」跟随主代理。自动组保留原筛选，缺少符合条件的节点时报告错误。
+- Trading212、Spotify、AI、Telegram 和 Financial 的手选组均可选择「喵喵 - Nachoneko」跟随主代理。没有合格节点的测速组会省略，对应的手选组默认拒绝连接，仍可手动选择主代理。
 - Copilot 走 AI Select，Bing 走主代理组。原分流规则保留相对顺序，上游订阅只提供节点。
 
 ## 构建
