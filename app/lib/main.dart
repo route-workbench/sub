@@ -31,13 +31,6 @@ extension type BrowserResult(JSObject _) implements JSObject {
 }
 
 const seed = Color(0xff9bd553);
-const groupRequirements = {
-  'Trading212 Auto': '至少一个筛选名单内的欧洲节点（如德国 DE、法国 FR 或英国 UK），名称不能含 CDN。',
-  'AI Auto': '至少一个非香港的代理节点（如日本 JP 或美国 US），名称不能含 CDN。',
-  'Telegram Auto': '至少一个名称不含 CDN 的代理节点。',
-  'Spotify Auto': '至少一个名称不含 CDN 的代理节点。',
-  'Financial Auto': '至少一个香港 HK 或美国 US 节点，名称不能含 CDN。',
-};
 
 ThemeData panelTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -108,17 +101,6 @@ class _PanelState extends State<Panel> {
   }
 
   String errorMessage(BrowserResult value) {
-    if (value.error == 'GROUP_HAS_NO_ELIGIBLE_NODES') {
-      final missing = value.missingGroups?.toDart.map((group) => group.toDart);
-      if (missing != null && missing.isNotEmpty) {
-        return [
-          '以下自动组缺少符合条件的节点',
-          for (final group in missing)
-            '$group · ${groupRequirements[group] ?? '至少一个符合该组条件的代理节点。'}',
-          '可在「添加手动节点」补充，或合并另一条订阅。地区按节点名称筛选，请如实标注。',
-        ].join('\n');
-      }
-    }
     final detail = switch (value.error) {
       'UPSTREAM_UNAVAILABLE' => '浏览器无法读取此链接。订阅商可能限制了跨站读取，请下载原订阅文件后导入。',
       'UPSTREAM_URL_INVALID' ||
@@ -468,6 +450,15 @@ class _PanelState extends State<Panel> {
                             '${output.nodes} 个节点 · ${output.rules} 条分流规则',
                             style: muted,
                           ),
+                          if (output.missingGroups?.toDart case final groups?
+                              when groups.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              '已省略没有合适节点的测速组：${groups.map((group) => group.toDart).join('、')}。'
+                              '对应手选组默认拒绝连接，可在客户端手动选择「喵喵 - Nachoneko」跟随主代理。',
+                              style: muted,
+                            ),
+                          ],
                           const SizedBox(height: 14),
                           FilledButton.tonal(
                             onPressed: () => download(
