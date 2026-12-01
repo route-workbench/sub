@@ -41,7 +41,14 @@ for (const [domain, group] of explicit) {
 assert.equal(output.nodes, 5);
 assert.equal(output.rules, 259);
 assert.ok(yaml.proxies.every(node => node['skip-cert-verify'] === true));
-await assert.rejects(convertInput({ ...input, documents: input.documents.slice(1) }), /GROUP_HAS_NO_ELIGIBLE_NODES/);
+await assert.rejects(convertInput({ ...input, documents: input.documents.slice(1) }), {
+  code: 'GROUP_HAS_NO_ELIGIBLE_NODES',
+  missingGroups: ['Trading212 Auto'],
+});
+await assert.rejects(convertInput({ ...input, documents: [input.documents[3]] }), {
+  code: 'GROUP_HAS_NO_ELIGIBLE_NODES',
+  missingGroups: ['Trading212 Auto', 'Financial Auto'],
+});
 if (process.env.SUB_VALIDATION_DIR) {
   await fs.mkdir(process.env.SUB_VALIDATION_DIR, { recursive: true });
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mihomo.yaml', output.mihomo);
