@@ -27,6 +27,7 @@ extension type BrowserResult(JSObject _) implements JSObject {
   external String? get singbox;
   external int? get nodes;
   external int? get rules;
+  external int? get skippedPlaceholders;
   external JSArray<JSString>? get missingGroups;
 }
 
@@ -112,6 +113,8 @@ class _PanelState extends State<Panel> {
       'NODE_NAME_COLLISION' => '节点重名，或名称与策略组冲突，请调整后重试。',
       'BODY_TOO_LARGE' => '订阅内容超过大小限制，请分批导入或减少节点。',
       'SUBSCRIPTION_IS_WEBPAGE' => '该链接返回的是网页，请使用节点订阅链接或导入订阅文件。',
+      'SUBSCRIPTION_PLACEHOLDERS' =>
+        '订阅只提供了指向本机的占位节点。请从订阅商重新下载包含实际节点的 Mihomo 或 Clash Meta 原订阅，再导入面板。',
       'CANCELLED' => '已取消，输入仍保留。',
       _ => '订阅中可能有暂不支持的格式或节点参数。可尝试服务商提供的 Mihomo 格式。',
     };
@@ -450,6 +453,13 @@ class _PanelState extends State<Panel> {
                             '${output.nodes} 个节点 · ${output.rules} 条分流规则',
                             style: muted,
                           ),
+                          if ((output.skippedPlaceholders ?? 0) > 0) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              '已跳过 ${output.skippedPlaceholders} 个指向本机的订阅占位节点。',
+                              style: muted,
+                            ),
+                          ],
                           if (output.missingGroups?.toDart case final groups?
                               when groups.isNotEmpty) ...[
                             const SizedBox(height: 10),
