@@ -1,6 +1,6 @@
 # 订阅转换面板
 
-[打开面板](https://fieldnote-desk.github.io/sub/)
+[打开面板](https://route-workbench.github.io/sub/)
 
 Flutter Web 在浏览器内生成并下载 `mihomo.yaml` 和 `sing-box.json`。网页跟随系统明暗主题，使用新闻简报同款青柠绿。无需登录或运行 Codespaces。
 
