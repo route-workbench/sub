@@ -6,13 +6,13 @@ import { parse } from 'yaml';
 
 await build({
   stdin: {
-    contents: "export { convertInput } from './src/browser-convert.js';",
+    contents: "export { convertInput } from './src/browser-convert.js'; export { policy, routeRule } from './src/convert.js';",
     resolveDir: process.cwd(),
   },
   bundle: true, packages: 'external', platform: 'node', format: 'esm',
   outfile: 'node_modules/.subscription-tests.mjs',
 });
-const { convertInput } = await import(pathToFileURL('node_modules/.subscription-tests.mjs'));
+const { convertInput, policy, routeRule } = await import(pathToFileURL('node_modules/.subscription-tests.mjs'));
 const input = {
   urls: '', manual: '', tls: 'insecure',
   documents: ['德国 DE', '香港 HK', '美国 US', '日本 JP', '新加坡 SG'].map(name =>
@@ -37,7 +37,7 @@ for (const name of providerNames) {
   assert.equal(set.type, 'remote');
   assert.equal(set.format, 'binary');
   assert.equal(set.url, 'https://route-workbench.github.io/sub/rule-sets/' + name + '.srs');
-  assert.equal(set.download_detour, 'My Proxy');
+  assert.equal(set.download_detour, 'DIRECT');
   assert.ok(!Object.hasOwn(set, 'rules'));
   assert.equal((await fs.readFile('app/web/rule-sets/' + name + '.srs')).subarray(0, 3).toString(), 'SRS');
 }
@@ -48,6 +48,30 @@ assert.equal(sing.outbounds.find(g => g.tag === 'Auto Select').type, 'urltest');
 assert.equal(sing.dns.servers.find(server => server.tag === 'dns-proxy').detour, 'My Proxy');
 assert.equal(sing.route.final, 'My Proxy');
 assert.equal(yaml.rules.at(-1), 'MATCH,My Proxy');
+assert.deepEqual(sing.route.rules.slice(0, 2), [{action:'sniff'},{protocol:'dns',action:'hijack-dns'}]);
+const originalRules = policy.rules.slice(0, -1).map(routeRule);
+const packedRules = sing.route.rules.slice(2);
+assert.ok(packedRules.length < originalRules.length / 2);
+let originalIndex = 0;
+for (const rule of packedRules) {
+  const matchFields = Object.keys(rule).filter(key => ['domain', 'domain_suffix', 'domain_keyword', 'ip_cidr'].includes(key));
+  if (!matchFields.length) {
+    assert.deepEqual(rule, originalRules[originalIndex++]);
+    continue;
+  }
+  const count = matchFields.reduce((sum, key) => sum + rule[key].length, 0);
+  const originalSlice = originalRules.slice(originalIndex, originalIndex + count);
+  const fields = {};
+  for (const item of originalSlice) {
+    assert.equal(item.action, rule.action);
+    assert.equal(item.outbound, rule.outbound);
+    const match = Object.keys(item)[0];
+    (fields[match] ??= []).push(...item[match]);
+  }
+  assert.deepEqual(fields, Object.fromEntries(matchFields.map(key => [key, rule[key]])));
+  originalIndex += count;
+}
+assert.equal(originalIndex, originalRules.length);
 for (const config of [output.mihomo, output.singbox]) {
   assert.doesNotMatch(config, /Nachoneko|♻️ 自动选择/);
   assert.ok(Buffer.byteLength(config) < 64 * 1024);
