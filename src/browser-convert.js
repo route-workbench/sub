@@ -1,5 +1,5 @@
 import { parseNodes } from './nodes.js';
-import { compile } from './convert.js';
+import { compile, resolveGroups } from './convert.js';
 import { SafeError, requireSafe, upstreamURL, boundedText } from './security.js';
 
 export async function convertInput(input, { signal, progress = () => {} } = {}) {
@@ -40,13 +40,15 @@ export async function convertInput(input, { signal, progress = () => {} } = {}) 
   progress('正在检查节点和分流规则');
   const nodes = [...fetched.flat(), ...input.documents.flatMap(parse), ...parse(input.manual)];
   requireSafe(nodes.length, 'NO_NODES');
+  const plan = resolveGroups(nodes);
   progress('正在生成配置文件');
-  const mihomo = compile(nodes, 'mihomo');
-  const singbox = compile(nodes, 'sing-box');
+  const mihomo = compile(nodes, 'mihomo', plan);
+  const singbox = compile(nodes, 'sing-box', plan);
   return {
     mihomo: mihomo.body,
     singbox: singbox.body,
     nodes: mihomo.summary.nodes,
     rules: mihomo.summary.rules,
+    missingGroups: mihomo.summary.missingGroups,
   };
 }

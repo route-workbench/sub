@@ -12,7 +12,7 @@ self.onmessage = async ({ data }) => {
     self.postMessage(result);
   } catch (error) {
     self.postMessage(error instanceof SafeError
-      ? { error: error.code, source: error.source, fields: error.fields, missingGroups: error.missingGroups }
+      ? { error: error.code, source: error.source, fields: error.fields }
       : { error: 'CONVERSION_FAILED' });
   } finally {
     clearTimeout(deadline);

@@ -26,13 +26,20 @@ export function resolveGroups(nodes, model=policy) {
     const members=[...new Set([...(g.proxies||[]),...followMain,...candidates])];
     return {...g,members,eligible:candidates.length};
   });
-  const missingGroups = groups.filter(group => group.members.length === 0).map(group => group.name);
-  if (missingGroups.length) {
-    const error = new SafeError('GROUP_HAS_NO_ELIGIBLE_NODES');
-    error.missingGroups = missingGroups;
-    throw error;
-  }
-  return groups;
+  const missing = new Set(groups.filter(group =>
+    group.type === 'url-test' && group.members.length === 0,
+  ).map(group => group.name));
+  const available = groups.filter(group => !missing.has(group.name)).map(group => {
+    if (group.type !== 'select' || !group.members.some(name => missing.has(name))) return group;
+    // Preserve explicit alternatives, but require a deliberate choice of exit.
+    return {
+      ...group,
+      members: ['REJECT', ...group.members.filter(name => !missing.has(name) && name !== 'REJECT')],
+      'default-selected': 'REJECT',
+    };
+  });
+  requireSafe(available.every(group => group.members.length > 0), 'GROUP_HAS_NO_ELIGIBLE_NODES');
+  return { groups: available, missingGroups: [...missing] };
 }
 export function routeRule(s) {
   if(s==='AND,((DST-PORT,443),(NETWORK,UDP)),REJECT')return {type:'logical',mode:'and',rules:[{port:443},{network:'udp'}],action:'reject'};
@@ -43,13 +50,16 @@ export function routeRule(s) {
   requireSafe(f&&target&&rest.every(x=>x==='no-resolve'),'UNSUPPORTED_RULE');
   return {[f]:[value],...action(target)};
 }
-export function singbox(nodes,groups=resolveGroups(nodes),includeProviders=true) {
+export function singbox(nodes,groups=resolveGroups(nodes).groups,includeProviders=true) {
   const outbounds=groups.map(g=>g.type==='select'?{type:'selector',tag:g.name,outbounds:g.members,default:g['default-selected']||g.members[0]}:{type:'urltest',tag:g.name,outbounds:g.members,url:g.url,interval:g.interval+'s',tolerance:g.tolerance,idle_timeout:'8760h'});
+  const reject = groups.some(group => group.members.includes('REJECT'))
+    ? [{type:'block',tag:'REJECT'}]
+    : [];
   return {
     log:{disabled:true},
     dns:{servers:[{type:'https',tag:'dns-direct',server:'223.5.5.5',server_port:443,path:'/dns-query',tls:{enabled:true,server_name:'dns.alidns.com'}},{type:'https',tag:'dns-proxy',server:'1.1.1.1',server_port:443,path:'/dns-query',detour:'喵喵 - Nachoneko',tls:{enabled:true,server_name:'cloudflare-dns.com'}}],rules:[{rule_set:['private_domain','cn_domain'],action:'route',server:'dns-direct'}],final:'dns-proxy'},
     inbounds:[{type:'tun',tag:'tun-in',address:['172.19.0.1/30','fdfe:dcba:9876::1/126'],auto_route:true,strict_route:true,stack:'mixed'}],
-    outbounds:[...outbounds,...nodes.map(singNode),{type:'direct',tag:'DIRECT'}],
+    outbounds:[...outbounds,...nodes.map(singNode),{type:'direct',tag:'DIRECT'},...reject],
     route:{auto_detect_interface:true,default_domain_resolver:{server:'dns-direct',strategy:'prefer_ipv4'},
       // These two technical actions do not change the attachment's routing order.
       rules:[{action:'sniff'},{protocol:'dns',action:'hijack-dns'},...policy.rules.filter(s=>!s.startsWith('MATCH,')).map(routeRule)],
@@ -57,7 +67,7 @@ export function singbox(nodes,groups=resolveGroups(nodes),includeProviders=true)
       final:policy.rules.at(-1).split(',')[1]}
   };
 }
-export function mihomo(nodes,groups=resolveGroups(nodes)) {
+export function mihomo(nodes,groups=resolveGroups(nodes).groups) {
   const config={'mixed-port':7890,'allow-lan':false,'bind-address':'127.0.0.1',mode:'rule','log-level':'silent',ipv6:true,
     dns:{enable:true,'listen':'127.0.0.1:1053','enhanced-mode':'redir-host','respect-rules':true,'default-nameserver':['223.5.5.5'],'proxy-server-nameserver':['https://dns.alidns.com/dns-query'],nameserver:['https://cloudflare-dns.com/dns-query'],'nameserver-policy':{'rule-set:private_domain,cn_domain':['https://dns.alidns.com/dns-query']}},
     profile:{'store-selected':false,'store-fake-ip':false},
@@ -66,8 +76,8 @@ export function mihomo(nodes,groups=resolveGroups(nodes)) {
     'rule-providers':{},rules:policy.rules};
   return stringify(config,{lineWidth:0,aliasDuplicateObjects:false}).replace('rule-providers: {}\n',mihomoRules);
 }
-export function compile(nodes,format) {
-  const groups=resolveGroups(nodes);requireSafe(['sing-box','mihomo'].includes(format),'FORMAT_INVALID');
+export function compile(nodes,format,{groups,missingGroups}=resolveGroups(nodes)) {
+  requireSafe(['sing-box','mihomo'].includes(format),'FORMAT_INVALID');
   const body=format==='sing-box'?JSON.stringify(singbox(nodes,groups,false)).replace('"rule_set":[]','"rule_set":'+singRules):mihomo(nodes,groups);
-  return {body,summary:{nodes:nodes.length,rules:policy.rules.length,groups:groups.map(g=>({name:g.name,eligible:g.eligible,members:g.members.length}))}};
+  return {body,summary:{nodes:nodes.length,rules:policy.rules.length,missingGroups,groups:groups.map(g=>({name:g.name,eligible:g.eligible,members:g.members.length}))}};
 }
