@@ -1,15 +1,16 @@
 import policy from '../rules/policy.json' with { type:'json' };
 import providers from '../rules/provider-meta.json' with { type:'json' };
-import singRules from '../rules/providers-sing.txt';
-import mihomoRules from '../rules/providers-mihomo.txt';
 import { requireSafe, SafeError } from './security.js';
 import { singNode } from './nodes.js';
 import { stringify } from 'yaml';
 export { policy, providers };
-export const mainProxy = '喵喵 - Nachoneko';
+export const mainProxy = 'My Proxy';
+const automaticProxy = 'Auto Select';
+const ruleSetBase = 'https://route-workbench.github.io/sub/rule-sets/';
+const ruleSetTags = Object.keys(providers.sources);
 export const baseGroups=[
-  {name:mainProxy,type:'select',proxies:['♻️ 自动选择'],'include-all':true,'default-selected':'♻️ 自动选择'},
-  {name:'♻️ 自动选择',type:'url-test','include-all':true,url:'https://www.gstatic.com/generate_204',interval:3600,tolerance:50,lazy:false}
+  {name:mainProxy,type:'select',proxies:[automaticProxy],'include-all':true,'default-selected':automaticProxy},
+  {name:automaticProxy,type:'url-test','include-all':true,url:'https://www.gstatic.com/generate_204',interval:3600,tolerance:50,lazy:false}
 ];
 export function matcher(s) {
   if(!s)return null;const insensitive=s.startsWith('(?i)');
@@ -50,20 +51,23 @@ export function routeRule(s) {
   requireSafe(f&&target&&rest.every(x=>x==='no-resolve'),'UNSUPPORTED_RULE');
   return {[f]:[value],...action(target)};
 }
-export function singbox(nodes,groups=resolveGroups(nodes).groups,includeProviders=true) {
+export function singbox(nodes,groups=resolveGroups(nodes).groups) {
   const outbounds=groups.map(g=>g.type==='select'?{type:'selector',tag:g.name,outbounds:g.members,default:g['default-selected']||g.members[0]}:{type:'urltest',tag:g.name,outbounds:g.members,url:g.url,interval:g.interval+'s',tolerance:g.tolerance,idle_timeout:'8760h'});
   const reject = groups.some(group => group.members.includes('REJECT'))
     ? [{type:'block',tag:'REJECT'}]
     : [];
   return {
     log:{disabled:true},
-    dns:{servers:[{type:'https',tag:'dns-direct',server:'223.5.5.5',server_port:443,path:'/dns-query',tls:{enabled:true,server_name:'dns.alidns.com'}},{type:'https',tag:'dns-proxy',server:'1.1.1.1',server_port:443,path:'/dns-query',detour:'喵喵 - Nachoneko',tls:{enabled:true,server_name:'cloudflare-dns.com'}}],rules:[{rule_set:['private_domain','cn_domain'],action:'route',server:'dns-direct'}],final:'dns-proxy'},
+    dns:{servers:[{type:'https',tag:'dns-direct',server:'223.5.5.5',server_port:443,path:'/dns-query',tls:{enabled:true,server_name:'dns.alidns.com'}},{type:'https',tag:'dns-proxy',server:'1.1.1.1',server_port:443,path:'/dns-query',detour:mainProxy,tls:{enabled:true,server_name:'cloudflare-dns.com'}}],rules:[{rule_set:['private_domain','cn_domain'],action:'route',server:'dns-direct'}],final:'dns-proxy'},
     inbounds:[{type:'tun',tag:'tun-in',address:['172.19.0.1/30','fdfe:dcba:9876::1/126'],auto_route:true,strict_route:true,stack:'mixed'}],
     outbounds:[...outbounds,...nodes.map(singNode),{type:'direct',tag:'DIRECT'},...reject],
     route:{auto_detect_interface:true,default_domain_resolver:{server:'dns-direct',strategy:'prefer_ipv4'},
       // These two technical actions do not change the attachment's routing order.
       rules:[{action:'sniff'},{protocol:'dns',action:'hijack-dns'},...policy.rules.filter(s=>!s.startsWith('MATCH,')).map(routeRule)],
-      rule_set:includeProviders?JSON.parse(singRules):[],
+      rule_set:ruleSetTags.map(tag => ({
+        type: 'remote', tag, format: 'binary', url: ruleSetBase + tag + '.srs',
+        download_detour: mainProxy, update_interval: '1d',
+      })),
       final:policy.rules.at(-1).split(',')[1]}
   };
 }
@@ -73,11 +77,14 @@ export function mihomo(nodes,groups=resolveGroups(nodes).groups) {
     profile:{'store-selected':false,'store-fake-ip':false},
     proxies:nodes,
     'proxy-groups':groups.map(g=>{const p={name:g.name,type:g.type,proxies:[...g.members]};if(g.type==='url-test')for(const k of ['url','interval','tolerance','lazy','expected-status'])if(g[k]!==undefined)p[k]=g[k];if(g['default-selected'])p.proxies=[g['default-selected'],...p.proxies.filter(x=>x!==g['default-selected'])];return p;}),
-    'rule-providers':{},rules:policy.rules};
-  return stringify(config,{lineWidth:0,aliasDuplicateObjects:false}).replace('rule-providers: {}\n',mihomoRules);
+    'rule-providers':Object.fromEntries(ruleSetTags.map(tag => [tag, {
+      type: 'http', behavior: 'classical', format: 'text', url: ruleSetBase + tag + '.list',
+      path: './rulesets/' + tag + '.list', proxy: mainProxy, interval: 86400,
+    }])),rules:policy.rules};
+  return stringify(config,{lineWidth:0,aliasDuplicateObjects:false});
 }
 export function compile(nodes,format,{groups,missingGroups}=resolveGroups(nodes)) {
   requireSafe(['sing-box','mihomo'].includes(format),'FORMAT_INVALID');
-  const body=format==='sing-box'?JSON.stringify(singbox(nodes,groups,false)).replace('"rule_set":[]','"rule_set":'+singRules):mihomo(nodes,groups);
+  const body=format==='sing-box'?JSON.stringify(singbox(nodes,groups),null,2)+'\n':mihomo(nodes,groups);
   return {body,summary:{nodes:nodes.length,rules:policy.rules.length,missingGroups,groups:groups.map(g=>({name:g.name,eligible:g.eligible,members:g.members.length}))}};
 }
