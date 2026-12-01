@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 await build({
   stdin: {
@@ -134,7 +134,9 @@ const placeholders = [
   {...ss, name:'订阅公告', server:'[::ffff:127.0.0.1]', port:8888},
 ];
 const fixture = proxies => JSON.stringify({proxies});
-await assert.rejects(convertInput({...input, documents:[fixture(placeholders)]}), {code:'SUBSCRIPTION_PLACEHOLDERS'});
+await assert.rejects(convertInput({...input, documents:[fixture(placeholders)]}), {
+  code:'SUBSCRIPTION_PLACEHOLDERS', recordCount:2,
+});
 const importedNodes = [
   {...ss, name:'测试香港 HK'},
   {...ss, name:'测试日本 JP', server:'jp.example.net', port:999},
@@ -152,6 +154,70 @@ const manual = await convertInput({...input, documents:[], manual:fixture([place
 assert.equal(manual.nodes, 1);
 assert.equal(manual.skippedPlaceholders, 0);
 
+const originalMain = '示例订阅 - 主线路';
+const originalAuto = '♻️ 自动选择';
+const original = stringify({
+  proxies: importedNodes.slice(0, 2),
+  'proxy-groups': [
+    {name:'其他组',type:'select',proxies:['备用测速']},
+    {name:'备用测速',type:'url-test',proxies:[importedNodes[0].name]},
+    {name:originalMain,type:'select',proxies:[originalAuto,...importedNodes.slice(0, 2).map(node => node.name)]},
+    {name:originalAuto,type:'url-test',proxies:importedNodes.slice(0, 2).map(node => node.name)},
+  ],
+  rules: ['DOMAIN,not-imported.example,DIRECT', 'MATCH,' + originalMain],
+});
+const named = await convertInput({...input, documents:[original]});
+assert.equal(named.mainGroup, originalMain);
+assert.equal(named.autoGroup, originalAuto);
+const namedYaml = parse(named.mihomo);
+const namedSing = JSON.parse(named.singbox);
+assert.equal(namedYaml['proxy-groups'].find(group => group.name === originalMain).proxies[0], originalAuto);
+assert.equal(namedSing.outbounds.find(group => group.tag === originalMain).default, originalAuto);
+assert.equal(namedSing.outbounds.find(group => group.tag === originalAuto).type, 'urltest');
+assert.equal(namedYaml.rules.at(-1), 'MATCH,' + originalMain);
+assert.ok(namedYaml.rules.includes('DOMAIN-SUFFIX,bing.com,' + originalMain));
+assert.ok(namedYaml.rules.includes('IP-CIDR,221.228.32.13/32,' + originalMain + ',no-resolve'));
+assert.ok(namedSing.route.rules.some(rule => rule.domain_suffix?.includes('bing.com') && rule.outbound === originalMain));
+assert.equal(namedSing.route.final, originalMain);
+assert.equal(namedSing.dns.servers.find(server => server.tag === 'dns-proxy').detour, originalMain);
+assert.ok(Object.values(namedYaml['rule-providers']).every(provider => provider.proxy === originalMain));
+assert.ok(!namedYaml.rules.some(rule => rule.includes('not-imported.example')));
+for (const group of groups) {
+  assert.ok(namedYaml['proxy-groups'].find(entry => entry.name === group).proxies.includes(originalMain));
+  assert.ok(namedSing.outbounds.find(entry => entry.tag === group).outbounds.includes(originalMain));
+}
+assert.equal(named.nodes, 2);
+assert.doesNotMatch(named.mihomo + named.singbox, /My Proxy|Auto Select/);
+const roundtrip = await convertInput({...input, documents:[named.singbox]});
+assert.equal(roundtrip.mainGroup, originalMain);
+assert.equal(roundtrip.autoGroup, originalAuto);
+assert.equal(roundtrip.nodes, named.nodes);
+
+const conflicting = await convertInput({...input, documents:[original.replaceAll(originalMain, 'AI Select')]});
+assert.equal(conflicting.mainGroup, 'My Proxy');
+assert.equal(conflicting.autoGroup, originalAuto);
+const providersOnly = stringify({
+  'proxy-providers': {remote:{type:'http',url:'https://provider.example.net/nodes'}},
+  'proxy-groups': [{name:originalMain,type:'select',use:['remote']}],
+});
+await assert.rejects(convertInput({...input, documents:[providersOnly]}), {code:'EXTERNAL_NODE_PROVIDERS'});
+const syntheticURL = 'https://subscription.example.net/synthetic';
+const realFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url.href, syntheticURL);
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.referrerPolicy, 'no-referrer');
+    assert.match(options.headers.Accept, /application\/yaml/);
+    return new Response(original);
+  };
+  const full = await convertInput({...input, urls:syntheticURL, documents:[]});
+  assert.equal(full.mainGroup, originalMain);
+  assert.equal(full.autoGroup, originalAuto);
+} finally {
+  globalThis.fetch = realFetch;
+}
+
 if (process.env.SUB_VALIDATION_DIR) {
   await fs.mkdir(process.env.SUB_VALIDATION_DIR, { recursive: true });
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mihomo.yaml', output.mihomo);
@@ -160,5 +226,8 @@ if (process.env.SUB_VALIDATION_DIR) {
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/limited-sing-box.json', limited.singbox);
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/placeholder-input.json', fixture(placeholders));
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mixed-input.json', fixture([...placeholders, ...importedNodes]));
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/named-input.yaml', original);
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/named-mihomo.yaml', named.mihomo);
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/named-sing-box.json', named.singbox);
 }
-console.log('Verified both formats, placeholder filtering, safe defaults and routing precedence.');
+console.log('Verified both formats, inherited group names, placeholder filtering and routing precedence.');
