@@ -21,6 +21,7 @@ external void download(JSString name, JSString content);
 extension type BrowserResult(JSObject _) implements JSObject {
   external String? get error;
   external int? get source;
+  external int? get recordCount;
   external String? get text;
   external String? get name;
   external String? get mihomo;
@@ -28,6 +29,9 @@ extension type BrowserResult(JSObject _) implements JSObject {
   external int? get nodes;
   external int? get rules;
   external int? get skippedPlaceholders;
+  external bool? get hasNodeProviders;
+  external String? get mainGroup;
+  external String? get autoGroup;
   external JSArray<JSString>? get missingGroups;
 }
 
@@ -114,7 +118,9 @@ class _PanelState extends State<Panel> {
       'BODY_TOO_LARGE' => '订阅内容超过大小限制，请分批导入或减少节点。',
       'SUBSCRIPTION_IS_WEBPAGE' => '该链接返回的是网页，请使用节点订阅链接或导入订阅文件。',
       'SUBSCRIPTION_PLACEHOLDERS' =>
-        '订阅只提供了指向本机的占位节点。请从订阅商重新下载包含实际节点的 Mihomo 或 Clash Meta 原订阅，再导入面板。',
+        '面板这次读到的 ${value.recordCount ?? 0} 条记录均为本机占位节点。请从能正常更新该订阅的客户端导出含节点的配置，或从订阅商下载完整配置后导入。',
+      'EXTERNAL_NODE_PROVIDERS' =>
+        '这份配置引用了单独的节点提供器。请在客户端更新订阅后导出含实际节点的配置，再导入面板。',
       'CANCELLED' => '已取消，输入仍保留。',
       _ => '订阅中可能有暂不支持的格式或节点参数。可尝试服务商提供的 Mihomo 格式。',
     };
@@ -453,10 +459,22 @@ class _PanelState extends State<Panel> {
                             '${output.nodes} 个节点 · ${output.rules} 条分流规则',
                             style: muted,
                           ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '主代理组「${output.mainGroup}」 · 自动组「${output.autoGroup}」',
+                            style: muted,
+                          ),
                           if ((output.skippedPlaceholders ?? 0) > 0) ...[
                             const SizedBox(height: 10),
                             Text(
                               '已跳过 ${output.skippedPlaceholders} 个指向本机的订阅占位节点。',
+                              style: muted,
+                            ),
+                          ],
+                          if (output.hasNodeProviders == true) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              '配置引用了单独的节点提供器。如需加入其中的节点，请从客户端导出后一起导入。',
                               style: muted,
                             ),
                           ],
@@ -465,7 +483,7 @@ class _PanelState extends State<Panel> {
                             const SizedBox(height: 10),
                             Text(
                               '已省略没有合适节点的测速组：${groups.map((group) => group.toDart).join('、')}。'
-                              '对应手选组默认拒绝连接，可在客户端手动选择「My Proxy」跟随主代理。',
+                              '对应手选组默认拒绝连接，可在客户端手动选择「${output.mainGroup}」跟随主代理。',
                               style: muted,
                             ),
                           ],
