@@ -25,20 +25,21 @@ const yaml = parse(output.mihomo);
 const sing = JSON.parse(output.singbox);
 const providerNames = ['private_domain', 'geolocation-!cn', 'cn_domain', 'cn_ip'];
 assert.deepEqual(Object.keys(yaml['rule-providers']), providerNames);
-assert.deepEqual(sing.route.rule_set.map(set => set.tag), providerNames);
+assert.deepEqual(sing.http_clients, [{tag:'rule-download'}]);
+assert.equal(sing.route.default_http_client, 'rule-download');
+assert.deepEqual(sing.route.rule_set, [{
+  type: 'remote',
+  tag: providerNames,
+  url: 'https://route-workbench.github.io/sub/rule-sets/{tag}.srs',
+}]);
+assert.ok(!Object.hasOwn(sing.inbounds[0], 'stack'));
 for (const name of providerNames) {
   const provider = yaml['rule-providers'][name];
-  const set = sing.route.rule_set.find(entry => entry.tag === name);
   assert.equal(provider.type, 'http');
   assert.equal(provider.proxy, 'My Proxy');
   assert.equal(provider.url, 'https://route-workbench.github.io/sub/rule-sets/' + name + '.list');
   assert.ok(!Object.hasOwn(provider, 'payload'));
   assert.ok((await fs.stat('app/web/rule-sets/' + name + '.list')).size > 0);
-  assert.equal(set.type, 'remote');
-  assert.equal(set.format, 'binary');
-  assert.equal(set.url, 'https://route-workbench.github.io/sub/rule-sets/' + name + '.srs');
-  assert.equal(set.download_detour, 'DIRECT');
-  assert.ok(!Object.hasOwn(set, 'rules'));
   assert.equal((await fs.readFile('app/web/rule-sets/' + name + '.srs')).subarray(0, 3).toString(), 'SRS');
 }
 assert.equal(yaml['proxy-groups'].find(g => g.name === 'My Proxy').proxies[0], 'Auto Select');
@@ -123,11 +124,41 @@ assert.ok(limitedSingbox.outbounds.some(group => group.type === 'urltest' && gro
 const cdn = await convertInput({ ...input, documents: [input.documents[3] + '%20CDN'] });
 assert.equal(cdn.missingGroups.length, 5);
 assert.equal(cdn.nodes, 1);
+
+const ss = {
+  type: 'ss', server: 'node.example.net', port: 443,
+  cipher: 'aes-128-gcm', password: 'synthetic-fixture',
+};
+const placeholders = [
+  {...ss, name:'测试占位', server:'127.0.0.1', port:999},
+  {...ss, name:'订阅公告', server:'[::ffff:127.0.0.1]', port:8888},
+];
+const fixture = proxies => JSON.stringify({proxies});
+await assert.rejects(convertInput({...input, documents:[fixture(placeholders)]}), {code:'SUBSCRIPTION_PLACEHOLDERS'});
+const importedNodes = [
+  {...ss, name:'测试香港 HK'},
+  {...ss, name:'测试日本 JP', server:'jp.example.net', port:999},
+  {...ss, name:'本地代理', server:'localhost', port:1080},
+];
+const mixed = await convertInput({...input, documents:[fixture([...placeholders, ...importedNodes])]});
+assert.equal(mixed.skippedPlaceholders, 2);
+assert.equal(mixed.nodes, importedNodes.length);
+assert.deepEqual(parse(mixed.mihomo).proxies, importedNodes);
+assert.deepEqual(
+  JSON.parse(mixed.singbox).outbounds.filter(node => node.type === 'shadowsocks').map(node => [node.tag, node.server, node.server_port]),
+  importedNodes.map(node => [node.name, node.server, node.port]),
+);
+const manual = await convertInput({...input, documents:[], manual:fixture([placeholders[0]])});
+assert.equal(manual.nodes, 1);
+assert.equal(manual.skippedPlaceholders, 0);
+
 if (process.env.SUB_VALIDATION_DIR) {
   await fs.mkdir(process.env.SUB_VALIDATION_DIR, { recursive: true });
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mihomo.yaml', output.mihomo);
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/sing-box.json', output.singbox);
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/limited-mihomo.yaml', limited.mihomo);
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/limited-sing-box.json', limited.singbox);
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/placeholder-input.json', fixture(placeholders));
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mixed-input.json', fixture([...placeholders, ...importedNodes]));
 }
-console.log('Verified both formats, omitted empty groups, safe select defaults and routing precedence.');
+console.log('Verified both formats, placeholder filtering, safe defaults and routing precedence.');
