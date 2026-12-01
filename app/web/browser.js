@@ -10,31 +10,90 @@ window.addEventListener('flutter-first-frame', () => {
   document.getElementById('loading')?.remove();
 }, { once: true });
 
+const pairing = /^#local=(\d{1,5})\.([0-9a-f]{64})$/.exec(window.location.hash);
+const companion = pairing && Number(pairing[1]) > 0 && Number(pairing[1]) <= 65535 && window.opener ? {
+  origin:'http://127.0.0.1:' + pairing[1], token:pairing[2], parent:window.opener,
+} : undefined;
+if (pairing) history.replaceState(null, '', location.pathname + location.search);
+
+function readWithCompanion(url, signal) {
+  return new Promise((resolve,reject) => {
+    const channel = new MessageChannel();
+    const cleanup = () => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      signal.removeEventListener('abort', failed);
+    };
+    const failed = () => {
+      cleanup();
+      reject('COMPANION_UNAVAILABLE');
+    };
+    const timeout = setTimeout(failed, 24000);
+    signal.addEventListener('abort', failed, {once:true});
+    channel.port1.onmessage = ({data}) => {
+      cleanup();
+      if (typeof data?.text === 'string') resolve(data.text);
+      else reject(data?.error || 'COMPANION_UNAVAILABLE');
+    };
+    try {
+      companion.parent.postMessage({
+        type:'read-subscription', token:companion.token, url,
+      }, companion.origin, [channel.port2]);
+    } catch {
+      failed();
+    }
+  });
+}
+
 let cancelJob;
 window.subscriptionPanel = {
+  usesCompanion() { return Boolean(companion); },
+  downloadCompanion() {
+    const link = document.createElement('a');
+    link.href = new URL('windows-compatibility.zip', document.baseURI);
+    link.download = 'windows-compatibility.zip';
+    link.click();
+  },
   convert(input, onProgress) {
     return new Promise(resolve => {
       let worker;
-      try {
-        worker = new Worker(new URL('converter-worker.js', document.baseURI));
-      } catch {
-        resolve({ error: 'CONVERSION_FAILED' });
-        return;
-      }
+      let finished = false;
+      const controller = new AbortController();
       const timeout = setTimeout(() => finish({ error: 'TIMEOUT' }), 45000);
       function finish(result) {
+        if (finished) return;
+        finished = true;
         clearTimeout(timeout);
-        worker.terminate();
+        controller.abort();
+        worker?.terminate();
         cancelJob = undefined;
         resolve(result);
       }
       cancelJob = () => finish({ error: 'CANCELLED' });
-      worker.onmessage = ({ data }) => {
-        if (data.progress) onProgress(data.progress);
-        else finish(data);
-      };
-      worker.onerror = () => finish({ error: 'CONVERSION_FAILED' });
-      worker.postMessage(JSON.parse(input));
+      async function start() {
+        const data = JSON.parse(input);
+        if (companion && data.urls.trim()) {
+          const urls = [...new Set(data.urls.split(/\r?\n/).map(url => url.trim()).filter(Boolean))];
+          if (urls.length > 5) return finish({error:'TOO_MANY_URLS'});
+          onProgress('正在通过本机组件读取订阅');
+          const documents = await Promise.all(urls.map((url,index) =>
+            readWithCompanion(url, controller.signal).catch(error => {
+              finish({error,source:index + 1});
+            }),
+          ));
+          if (finished) return;
+          data.urls = '';
+          data.documents = [...documents, ...data.documents];
+        }
+        worker = new Worker(new URL('converter-worker.js', document.baseURI));
+        worker.onmessage = ({ data }) => {
+          if (data.progress) onProgress(data.progress);
+          else finish(data);
+        };
+        worker.onerror = () => finish({ error: 'CONVERSION_FAILED' });
+        worker.postMessage(data);
+      }
+      start().catch(() => finish({ error: 'CONVERSION_FAILED' }));
     });
   },
   cancel() { cancelJob?.(); },
