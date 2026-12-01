@@ -18,6 +18,12 @@ external void cancel();
 @JS('subscriptionPanel.download')
 external void download(JSString name, JSString content);
 
+@JS('subscriptionPanel.usesCompanion')
+external bool usesCompanion();
+
+@JS('subscriptionPanel.downloadCompanion')
+external void downloadCompanion();
+
 extension type BrowserResult(JSObject _) implements JSObject {
   external String? get error;
   external int? get source;
@@ -94,6 +100,7 @@ class _PanelState extends State<Panel> {
   bool failed = false;
   bool pasteOpen = false;
   bool manualOpen = false;
+  late final bool companion = usesCompanion();
 
   @override
   void dispose() {
@@ -108,6 +115,7 @@ class _PanelState extends State<Panel> {
   String errorMessage(BrowserResult value) {
     final detail = switch (value.error) {
       'UPSTREAM_UNAVAILABLE' => '浏览器无法读取此链接。订阅商可能限制了跨站读取，请下载原订阅文件后导入。',
+      'COMPANION_UNAVAILABLE' => '本机组件未连接。请重新启动组件，并用本机连接页的按钮打开面板。',
       'UPSTREAM_URL_INVALID' ||
       'UPSTREAM_HOST_DENIED' => '请输入使用公开域名的 HTTPS 订阅链接。',
       'TIMEOUT' => '这次转换等待超时，可以重试或导入已下载的原订阅。',
@@ -118,7 +126,7 @@ class _PanelState extends State<Panel> {
       'BODY_TOO_LARGE' => '订阅内容超过大小限制，请分批导入或减少节点。',
       'SUBSCRIPTION_IS_WEBPAGE' => '该链接返回的是网页，请使用节点订阅链接或导入订阅文件。',
       'SUBSCRIPTION_PLACEHOLDERS' =>
-        '面板这次读到的 ${value.recordCount ?? 0} 条记录均为本机占位节点。请从能正常更新该订阅的客户端导出含节点的配置，或从订阅商下载完整配置后导入。',
+        '本次读到的 ${value.recordCount ?? 0} 条记录均为占位节点。Windows 可以用本机兼容组件读取原链接，也可以直接导入含实际节点的原订阅文件。',
       'EXTERNAL_NODE_PROVIDERS' =>
         '这份配置引用了单独的节点提供器。请在客户端更新订阅后导出含实际节点的配置，再导入面板。',
       'CANCELLED' => '已取消，输入仍保留。',
@@ -273,7 +281,17 @@ class _PanelState extends State<Panel> {
                   const SizedBox(height: 14),
                   field(urls, 'HTTPS 订阅链接', hint: '每行一条，最多五条', node: focus),
                   const SizedBox(height: 10),
-                  Text('若浏览器无法读取链接，请先下载原订阅，再选择文件。', style: muted),
+                  Text(
+                    companion
+                        ? '本机兼容模式已启用。粘贴原链接后可直接生成。'
+                        : '若链接只返回占位节点，可使用 Windows 本机兼容组件，或导入原订阅文件。',
+                    style: muted,
+                  ),
+                  if (!companion)
+                    TextButton(
+                      onPressed: busy ? null : downloadCompanion,
+                      child: const Text('下载 Windows 兼容组件'),
+                    ),
                   const SizedBox(height: 14),
                   OutlinedButton(
                     onPressed: busy ? null : importFile,
