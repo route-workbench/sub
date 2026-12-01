@@ -19,15 +19,20 @@ export function resolveGroups(nodes, model=policy) {
   const specs=[...baseGroups,...model.groups]; const reserved=new Set(['DIRECT','REJECT',...specs.map(g=>g.name)]);
   const names=new Set();for(const n of nodes) {requireSafe(!reserved.has(n.name)&&!names.has(n.name),'NODE_NAME_COLLISION');names.add(n.name);}
   requireSafe(nodes.length>0 && nodes.length<=2000,'NODE_COUNT_INVALID');
-  return specs.map(g=>{
+  const groups = specs.map(g=>{
     const include=matcher(g.filter),exclude=matcher(g['exclude-filter']);
     const candidates=g['include-all']?nodes.filter(n=>(!include||include.test(n.name))&&(!exclude||!exclude.test(n.name))&&!(g['exclude-type']||'').split('|').includes(n.type)).map(n=>n.name):[];
     const followMain = g.type === 'select' && g.name !== mainProxy ? [mainProxy] : [];
     const members=[...new Set([...(g.proxies||[]),...followMain,...candidates])];
-    // Refuse the whole new configuration rather than invent an unsafe fallback.
-    requireSafe(members.length>0,'GROUP_HAS_NO_ELIGIBLE_NODES');
     return {...g,members,eligible:candidates.length};
   });
+  const missingGroups = groups.filter(group => group.members.length === 0).map(group => group.name);
+  if (missingGroups.length) {
+    const error = new SafeError('GROUP_HAS_NO_ELIGIBLE_NODES');
+    error.missingGroups = missingGroups;
+    throw error;
+  }
+  return groups;
 }
 export function routeRule(s) {
   if(s==='AND,((DST-PORT,443),(NETWORK,UDP)),REJECT')return {type:'logical',mode:'and',rules:[{port:443},{network:'udp'}],action:'reject'};
