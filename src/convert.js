@@ -51,6 +51,33 @@ export function routeRule(s) {
   requireSafe(f&&target&&rest.every(x=>x==='no-resolve'),'UNSUPPORTED_RULE');
   return {[f]:[value],...action(target)};
 }
+
+const domainFields = new Set(['domain', 'domain_suffix', 'domain_keyword']);
+
+export function compactRouteRules(rules) {
+  const result = [];
+  let previousFamily;
+  for (const rule of rules) {
+    const field = Object.keys(rule)[0];
+    const family = domainFields.has(field) ? 'domain' : field === 'ip_cidr' ? 'ip' : undefined;
+    const previous = result.at(-1);
+    // Domain match fields are ORed by sing-box. Merge only adjacent entries
+    // with the same action and outbound. Keep rule-set and logical boundaries.
+    if (family && family === previousFamily &&
+        previous.action === rule.action && previous.outbound === rule.outbound) {
+      (previous[field] ??= []).push(...rule[field]);
+    } else {
+      result.push(family ? { ...rule, [field]: [...rule[field]] } : rule);
+    }
+    previousFamily = family;
+  }
+  return result;
+}
+
+const singRouteRules = compactRouteRules(
+  policy.rules.filter(rule => !rule.startsWith('MATCH,')).map(routeRule),
+);
+
 export function singbox(nodes,groups=resolveGroups(nodes).groups) {
   const outbounds=groups.map(g=>g.type==='select'?{type:'selector',tag:g.name,outbounds:g.members,default:g['default-selected']||g.members[0]}:{type:'urltest',tag:g.name,outbounds:g.members,url:g.url,interval:g.interval+'s',tolerance:g.tolerance,idle_timeout:'8760h'});
   const reject = groups.some(group => group.members.includes('REJECT'))
@@ -63,10 +90,10 @@ export function singbox(nodes,groups=resolveGroups(nodes).groups) {
     outbounds:[...outbounds,...nodes.map(singNode),{type:'direct',tag:'DIRECT'},...reject],
     route:{auto_detect_interface:true,default_domain_resolver:{server:'dns-direct',strategy:'prefer_ipv4'},
       // These two technical actions do not change the attachment's routing order.
-      rules:[{action:'sniff'},{protocol:'dns',action:'hijack-dns'},...policy.rules.filter(s=>!s.startsWith('MATCH,')).map(routeRule)],
+      rules:[{action:'sniff'},{protocol:'dns',action:'hijack-dns'},...singRouteRules],
       rule_set:ruleSetTags.map(tag => ({
         type: 'remote', tag, format: 'binary', url: ruleSetBase + tag + '.srs',
-        download_detour: mainProxy, update_interval: '1d',
+        download_detour: 'DIRECT', update_interval: '1d',
       })),
       final:policy.rules.at(-1).split(',')[1]}
   };
