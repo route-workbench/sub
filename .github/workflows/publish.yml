@@ -45,8 +45,9 @@ jobs:
         run: |
           git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/sub-flutter"
           export PATH="$RUNNER_TEMP/sub-flutter/bin:$PATH"
+          flutter precache --web
           sed -i 's/\r$//' scripts/web-assets.sh
-          bash scripts/web-assets.sh
+          FONT_SUBSET_BIN="$RUNNER_TEMP/sub-flutter/bin/cache/artifacts/engine/linux-x64/font-subset" bash scripts/web-assets.sh
           cd app
           flutter pub get
           flutter build web --release --base-href /sub/ --pwa-strategy=none --no-web-resources-cdn --no-pub
