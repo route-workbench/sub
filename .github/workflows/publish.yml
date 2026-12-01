@@ -27,6 +27,15 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install the pinned sing-box rule compiler
+        run: |
+          archive="$RUNNER_TEMP/sing-box-1.14.6-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.6/sing-box-1.14.6-linux-amd64.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' 273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" sing-box-1.14.6-linux-amd64/sing-box sing-box-1.14.6-linux-amd64/libcronet.so
+          printf 'SING_BOX_BIN=%s/sing-box-1.14.6-linux-amd64/sing-box\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: pnpm build:core
       - run: pnpm test
       - uses: actions/configure-pages@v5
@@ -42,6 +51,8 @@ jobs:
           flutter pub get
           flutter build web --release --base-href /sub/ --pwa-strategy=none --no-web-resources-cdn --no-pub
           cp assets/OFL.txt build/web/font-license.txt
+          cp ../licenses/meta-rules-dat-GPL-3.0.txt build/web/rule-sets/LICENSE.txt
+          cp ../rules/provider-meta.json build/web/rule-sets/sources.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app/build/web
