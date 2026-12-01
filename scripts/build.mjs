@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 
 const meta = JSON.parse(await fs.readFile('rules/provider-meta.json', 'utf8'));
@@ -59,3 +61,37 @@ await build({
   bundle: true,
   minify: true,
 });
+
+const archive = resolve('app/web/windows-compatibility.zip');
+const staging = await fs.mkdtemp(join(tmpdir(), 'subscription-companion-'));
+const launcher = 'Start-Compatibility.cmd';
+const program = 'subscription-companion.cjs';
+try {
+  await build({
+    entryPoints:['src/compatibility-companion.js'],
+    outfile:join(staging, program),
+    platform:'node', target:'node22', format:'cjs',
+    bundle:true, minify:true,
+  });
+  await fs.writeFile(join(staging, launcher), [
+    '@echo off',
+    'where node.exe >nul 2>nul',
+    'if errorlevel 1 (',
+    '  echo Node.js 22 or later is required.',
+    '  pause',
+    '  exit /b 1',
+    ')',
+    'node "%~dp0subscription-companion.cjs" %*',
+    'if errorlevel 1 pause',
+    '',
+  ].join('\r\n'));
+  await fs.rm(archive, {force:true});
+  if (process.platform === 'win32') {
+    execFileSync('tar.exe', ['-a','-cf',archive,'-C',staging,launcher,program]);
+  } else {
+    execFileSync('zip', ['-q',archive,launcher,program], {cwd:staging});
+  }
+} finally {
+  for (const file of [launcher, program]) await fs.rm(join(staging, file), {force:true});
+  await fs.rmdir(staging);
+}
