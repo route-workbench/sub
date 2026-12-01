@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
-import { stringify } from 'yaml';
 
 const meta = JSON.parse(await fs.readFile('rules/provider-meta.json', 'utf8'));
+const assetDir = 'app/web/rule-sets';
+const singBox = process.env.SING_BOX_BIN || 'sing-box';
+await fs.mkdir(assetDir, { recursive: true });
 const providers = await Promise.all(Object.entries(meta.sources).map(async ([name, source]) => {
   const response = await fetch(source.url, { redirect: 'error', signal: AbortSignal.timeout(45000) });
   if (!response.ok) throw new Error('Rule snapshot download failed: ' + name);
@@ -34,16 +37,20 @@ const providers = await Promise.all(Object.entries(meta.sources).map(async ([nam
       classical.push('DOMAIN,' + value);
     }
   }
+  if (classical.length !== meta.counts[name]) throw new Error('Unexpected rule count: ' + name);
   return { name, rule, classical };
 }));
-await fs.writeFile('rules/providers-sing.txt', JSON.stringify(providers.map(p => ({
-  type: 'inline', tag: p.name, rules: [p.rule],
-}))));
-await fs.writeFile('rules/providers-mihomo.txt', stringify({
-  'rule-providers': Object.fromEntries(providers.map(p => [
-    p.name, { type: 'inline', behavior: 'classical', payload: p.classical },
-  ])),
-}, { lineWidth: 0 }));
+for (const { name, rule, classical } of providers) {
+  const basename = assetDir + '/' + name;
+  const source = basename + '.json';
+  await fs.writeFile(basename + '.list', classical.join('\n') + '\n');
+  await fs.writeFile(source, JSON.stringify({ version: 1, rules: [rule] }));
+  try {
+    execFileSync(singBox, ['rule-set', 'compile', source, '-o', basename + '.srs'], { stdio: 'inherit' });
+  } finally {
+    await fs.unlink(source);
+  }
+}
 await build({
   entryPoints: ['src/browser-worker.js'],
   outfile: 'app/web/converter-worker.js',
@@ -51,5 +58,4 @@ await build({
   target: ['safari16', 'chrome105'],
   bundle: true,
   minify: true,
-  loader: { '.txt': 'text' },
 });

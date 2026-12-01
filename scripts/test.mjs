@@ -4,13 +4,13 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { parse } from 'yaml';
 
-const bundle = await build({
+await build({
   stdin: {
     contents: "export { convertInput } from './src/browser-convert.js';",
     resolveDir: process.cwd(),
   },
   bundle: true, packages: 'external', platform: 'node', format: 'esm',
-  outfile: 'node_modules/.subscription-tests.mjs', loader: { '.txt': 'text' },
+  outfile: 'node_modules/.subscription-tests.mjs',
 });
 const { convertInput } = await import(pathToFileURL('node_modules/.subscription-tests.mjs'));
 const input = {
@@ -23,15 +23,44 @@ const input = {
 const output = await convertInput(input);
 const yaml = parse(output.mihomo);
 const sing = JSON.parse(output.singbox);
+const providerNames = ['private_domain', 'geolocation-!cn', 'cn_domain', 'cn_ip'];
+assert.deepEqual(Object.keys(yaml['rule-providers']), providerNames);
+assert.deepEqual(sing.route.rule_set.map(set => set.tag), providerNames);
+for (const name of providerNames) {
+  const provider = yaml['rule-providers'][name];
+  const set = sing.route.rule_set.find(entry => entry.tag === name);
+  assert.equal(provider.type, 'http');
+  assert.equal(provider.proxy, 'My Proxy');
+  assert.equal(provider.url, 'https://route-workbench.github.io/sub/rule-sets/' + name + '.list');
+  assert.ok(!Object.hasOwn(provider, 'payload'));
+  assert.ok((await fs.stat('app/web/rule-sets/' + name + '.list')).size > 0);
+  assert.equal(set.type, 'remote');
+  assert.equal(set.format, 'binary');
+  assert.equal(set.url, 'https://route-workbench.github.io/sub/rule-sets/' + name + '.srs');
+  assert.equal(set.download_detour, 'My Proxy');
+  assert.ok(!Object.hasOwn(set, 'rules'));
+  assert.equal((await fs.readFile('app/web/rule-sets/' + name + '.srs')).subarray(0, 3).toString(), 'SRS');
+}
+assert.equal(yaml['proxy-groups'].find(g => g.name === 'My Proxy').proxies[0], 'Auto Select');
+assert.equal(yaml['proxy-groups'].find(g => g.name === 'Auto Select').type, 'url-test');
+assert.equal(sing.outbounds.find(g => g.tag === 'My Proxy').default, 'Auto Select');
+assert.equal(sing.outbounds.find(g => g.tag === 'Auto Select').type, 'urltest');
+assert.equal(sing.dns.servers.find(server => server.tag === 'dns-proxy').detour, 'My Proxy');
+assert.equal(sing.route.final, 'My Proxy');
+assert.equal(yaml.rules.at(-1), 'MATCH,My Proxy');
+for (const config of [output.mihomo, output.singbox]) {
+  assert.doesNotMatch(config, /Nachoneko|♻️ 自动选择/);
+  assert.ok(Buffer.byteLength(config) < 64 * 1024);
+}
 const groups = ['Trading212', 'Spotify', 'AI', 'Telegram', 'Financial'].map(name => name + ' Select');
 for (const group of groups) {
-  assert.ok(yaml['proxy-groups'].find(g => g.name === group).proxies.includes('喵喵 - Nachoneko'));
-  assert.ok(sing.outbounds.find(g => g.tag === group).outbounds.includes('喵喵 - Nachoneko'));
+  assert.ok(yaml['proxy-groups'].find(g => g.name === group).proxies.includes('My Proxy'));
+  assert.ok(sing.outbounds.find(g => g.tag === group).outbounds.includes('My Proxy'));
 }
 const explicit = [
   ['copilot.microsoft.com', 'AI Select'],
   ['copilot.cloud.microsoft', 'AI Select'],
-  ['bing.com', '喵喵 - Nachoneko'],
+  ['bing.com', 'My Proxy'],
 ];
 for (const [domain, group] of explicit) {
   const index = yaml.rules.indexOf('DOMAIN-SUFFIX,' + domain + ',' + group);
@@ -58,8 +87,8 @@ for (const automatic of limited.missingGroups) {
   assert.ok(!singboxSelect.outbounds.includes(automatic));
   assert.equal(mihomoSelect.proxies[0], 'REJECT');
   assert.equal(singboxSelect.default, 'REJECT');
-  assert.ok(mihomoSelect.proxies.includes('喵喵 - Nachoneko'));
-  assert.ok(singboxSelect.outbounds.includes('喵喵 - Nachoneko'));
+  assert.ok(mihomoSelect.proxies.includes('My Proxy'));
+  assert.ok(singboxSelect.outbounds.includes('My Proxy'));
 }
 assert.deepEqual(limitedSingbox.outbounds.find(group => group.tag === 'REJECT'), {type:'block',tag:'REJECT'});
 assert.ok(limitedMihomo['proxy-groups'].find(group => group.name === 'Financial Select').proxies.includes('DIRECT'));
