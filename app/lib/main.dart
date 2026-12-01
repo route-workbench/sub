@@ -455,7 +455,7 @@ class _PanelState extends State<Panel> {
                             const SizedBox(height: 10),
                             Text(
                               '已省略没有合适节点的测速组：${groups.map((group) => group.toDart).join('、')}。'
-                              '对应手选组默认拒绝连接，可在客户端手动选择「喵喵 - Nachoneko」跟随主代理。',
+                              '对应手选组默认拒绝连接，可在客户端手动选择「My Proxy」跟随主代理。',
                               style: muted,
                             ),
                           ],
