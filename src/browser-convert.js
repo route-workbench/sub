@@ -1,6 +1,17 @@
+import ipaddr from 'ipaddr.js';
 import { parseNodes } from './nodes.js';
 import { compile, resolveGroups } from './convert.js';
 import { SafeError, requireSafe, upstreamURL, boundedText } from './security.js';
+
+function isSubscriptionPlaceholder(node) {
+  if (node.type !== 'ss' || (node.port !== 999 &&
+      !/公告|订阅|流量|到期|重置|客服|官网|失败|不可用|套餐|剩余/.test(node.name))) {
+    return false;
+  }
+  const host = node.server.toLowerCase().replace(/^\[|\]$/g, '');
+  return /^localhost\.?$/.test(host) ||
+    (ipaddr.isValid(host) && ipaddr.process(host).range() === 'loopback');
+}
 
 export async function convertInput(input, { signal, progress = () => {} } = {}) {
   const sources = [...new Set(input.urls.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
@@ -38,8 +49,11 @@ export async function convertInput(input, { signal, progress = () => {} } = {}) 
     }
   }));
   progress('正在检查节点和分流规则');
-  const nodes = [...fetched.flat(), ...input.documents.flatMap(parse), ...parse(input.manual)];
-  requireSafe(nodes.length, 'NO_NODES');
+  const imported = [...fetched.flat(), ...input.documents.flatMap(parse)];
+  const usable = imported.filter(node => !isSubscriptionPlaceholder(node));
+  const skippedPlaceholders = imported.length - usable.length;
+  const nodes = [...usable, ...parse(input.manual)];
+  requireSafe(nodes.length, skippedPlaceholders ? 'SUBSCRIPTION_PLACEHOLDERS' : 'NO_NODES');
   const plan = resolveGroups(nodes);
   progress('正在生成配置文件');
   const mihomo = compile(nodes, 'mihomo', plan);
@@ -49,6 +63,7 @@ export async function convertInput(input, { signal, progress = () => {} } = {}) 
     singbox: singbox.body,
     nodes: mihomo.summary.nodes,
     rules: mihomo.summary.rules,
+    skippedPlaceholders,
     missingGroups: mihomo.summary.missingGroups,
   };
 }

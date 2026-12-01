@@ -86,15 +86,15 @@ export function singbox(nodes,groups=resolveGroups(nodes).groups) {
   return {
     log:{disabled:true},
     dns:{servers:[{type:'https',tag:'dns-direct',server:'223.5.5.5',server_port:443,path:'/dns-query',tls:{enabled:true,server_name:'dns.alidns.com'}},{type:'https',tag:'dns-proxy',server:'1.1.1.1',server_port:443,path:'/dns-query',detour:mainProxy,tls:{enabled:true,server_name:'cloudflare-dns.com'}}],rules:[{rule_set:['private_domain','cn_domain'],action:'route',server:'dns-direct'}],final:'dns-proxy'},
-    inbounds:[{type:'tun',tag:'tun-in',address:['172.19.0.1/30','fdfe:dcba:9876::1/126'],auto_route:true,strict_route:true,stack:'mixed'}],
+    inbounds:[{type:'tun',tag:'tun-in',address:['172.19.0.1/30','fdfe:dcba:9876::1/126'],auto_route:true,strict_route:true}],
     outbounds:[...outbounds,...nodes.map(singNode),{type:'direct',tag:'DIRECT'},...reject],
+    // An explicit HTTP client without a detour dials directly.
+    http_clients:[{tag:'rule-download'}],
     route:{auto_detect_interface:true,default_domain_resolver:{server:'dns-direct',strategy:'prefer_ipv4'},
       // These two technical actions do not change the attachment's routing order.
       rules:[{action:'sniff'},{protocol:'dns',action:'hijack-dns'},...singRouteRules],
-      rule_set:ruleSetTags.map(tag => ({
-        type: 'remote', tag, format: 'binary', url: ruleSetBase + tag + '.srs',
-        download_detour: 'DIRECT', update_interval: '1d',
-      })),
+      default_http_client:'rule-download',
+      rule_set:[{type:'remote',tag:ruleSetTags,url:ruleSetBase+'{tag}.srs'}],
       final:policy.rules.at(-1).split(',')[1]}
   };
 }
