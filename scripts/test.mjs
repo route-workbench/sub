@@ -41,17 +41,40 @@ for (const [domain, group] of explicit) {
 assert.equal(output.nodes, 5);
 assert.equal(output.rules, 259);
 assert.ok(yaml.proxies.every(node => node['skip-cert-verify'] === true));
-await assert.rejects(convertInput({ ...input, documents: input.documents.slice(1) }), {
-  code: 'GROUP_HAS_NO_ELIGIBLE_NODES',
-  missingGroups: ['Trading212 Auto'],
-});
-await assert.rejects(convertInput({ ...input, documents: [input.documents[3]] }), {
-  code: 'GROUP_HAS_NO_ELIGIBLE_NODES',
-  missingGroups: ['Trading212 Auto', 'Financial Auto'],
-});
+assert.deepEqual(output.missingGroups, []);
+assert.ok(!sing.outbounds.some(group => group.type === 'block'));
+
+const limited = await convertInput({ ...input, documents: [input.documents[3]] });
+assert.deepEqual(limited.missingGroups, ['Trading212 Auto', 'Financial Auto']);
+const limitedMihomo = parse(limited.mihomo);
+const limitedSingbox = JSON.parse(limited.singbox);
+for (const automatic of limited.missingGroups) {
+  const select = automatic.replace(' Auto', ' Select');
+  const mihomoSelect = limitedMihomo['proxy-groups'].find(group => group.name === select);
+  const singboxSelect = limitedSingbox.outbounds.find(group => group.tag === select);
+  assert.ok(!limitedMihomo['proxy-groups'].some(group => group.name === automatic));
+  assert.ok(!limitedSingbox.outbounds.some(group => group.tag === automatic));
+  assert.ok(!mihomoSelect.proxies.includes(automatic));
+  assert.ok(!singboxSelect.outbounds.includes(automatic));
+  assert.equal(mihomoSelect.proxies[0], 'REJECT');
+  assert.equal(singboxSelect.default, 'REJECT');
+  assert.ok(mihomoSelect.proxies.includes('喵喵 - Nachoneko'));
+  assert.ok(singboxSelect.outbounds.includes('喵喵 - Nachoneko'));
+}
+assert.deepEqual(limitedSingbox.outbounds.find(group => group.tag === 'REJECT'), {type:'block',tag:'REJECT'});
+assert.ok(limitedMihomo['proxy-groups'].find(group => group.name === 'Financial Select').proxies.includes('DIRECT'));
+assert.deepEqual(limitedMihomo.rules, yaml.rules);
+assert.deepEqual(limitedSingbox.route.rules, sing.route.rules);
+assert.ok(limitedSingbox.outbounds.some(group => group.type === 'urltest' && group.tag === 'AI Auto'));
+
+const cdn = await convertInput({ ...input, documents: [input.documents[3] + '%20CDN'] });
+assert.equal(cdn.missingGroups.length, 5);
+assert.equal(cdn.nodes, 1);
 if (process.env.SUB_VALIDATION_DIR) {
   await fs.mkdir(process.env.SUB_VALIDATION_DIR, { recursive: true });
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/mihomo.yaml', output.mihomo);
   await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/sing-box.json', output.singbox);
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/limited-mihomo.yaml', limited.mihomo);
+  await fs.writeFile(process.env.SUB_VALIDATION_DIR + '/limited-sing-box.json', limited.singbox);
 }
-console.log('Verified both formats, selection groups, TLS compatibility and Copilot/Bing precedence.');
+console.log('Verified both formats, omitted empty groups, safe select defaults and routing precedence.');
