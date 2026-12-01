@@ -19,7 +19,8 @@ Flutter Web 在浏览器内生成并下载 `mihomo.yaml` 和 `sing-box.json`。�
 pnpm install --frozen-lockfile
 pnpm build:core
 pnpm test
-bash scripts/web-assets.sh
+flutter precache --web
+FONT_SUBSET_BIN=/path/to/flutter/bin/cache/artifacts/engine/linux-x64/font-subset bash scripts/web-assets.sh
 cd app
 flutter pub get
 flutter build web --release --base-href /sub/ --pwa-strategy=none --no-web-resources-cdn
